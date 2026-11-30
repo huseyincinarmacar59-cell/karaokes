@@ -51,7 +51,8 @@
 <script>
 (() => {
   const $ = id => document.getElementById(id);
-  let ctx, gain, analyser, stream, src, wakeLock;
+  let ctx, gain, analyser, stream, src, wakeLock, starting = false;
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   function setup(){
     if (ctx) return;
@@ -71,16 +72,21 @@
   }
 
   async function start(){
+    if (starting) return;          // butona iki kere hızlı basınca iki mikrofon açılmasın
+    starting = true;
     setup();
-    if (ctx.state === 'suspended') await ctx.resume();
+    if (ctx.state !== 'running') await ctx.resume().catch(()=>{});
     try{
       const id = $('micSel').value;
       stream = await navigator.mediaDevices.getUserMedia({ audio: Object.assign(
         { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
         id ? { deviceId: { exact: id } } : {}
       )});
-    }catch(e){ $('err').textContent = 'Mikrofon izni verilmedi (' + e.name + ')'; return; }
+    }catch(e){ starting = false; $('err').textContent = 'Mikrofon izni verilmedi (' + e.name + ')'; return; }
+    starting = false;
     $('err').textContent = '';
+    // mikrofon kendiliğinden kapanırsa (kulaklık/Bluetooth değişti vb.) buton "Açık" kalmasın
+    stream.getAudioTracks().forEach(t => t.addEventListener('ended', () => { if (stream && t === stream.getAudioTracks()[0]) stop(); }));
     src = ctx.createMediaStreamSource(stream);
     src.connect(gain);
     $('btn').textContent = 'Açık — Kapat';
@@ -102,7 +108,7 @@
       const sel = $('micSel'), cur = sel.value || stream?.getAudioTracks()[0].getSettings().deviceId || '';
       const mics = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
       sel.innerHTML = '<option value="">Varsayılan</option>' +
-        mics.map((m, i) => `<option value="${m.deviceId}">${m.label || 'Mikrofon ' + (i + 1)}</option>`).join('');
+        mics.map((m, i) => `<option value="${esc(m.deviceId)}">${esc(m.label || 'Mikrofon ' + (i + 1))}</option>`).join('');
       if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
     }catch(e){}
   }
